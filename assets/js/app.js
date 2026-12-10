@@ -212,9 +212,9 @@ function init(){
   $("loadTypeFilter").addEventListener("change",renderLoads);
   $("loginForm").addEventListener("submit",async e=>{
     e.preventDefault();$("loginError").textContent="";$("loginButton").disabled=true;
-    const username=$("loginUsername").value.trim().toLowerCase(),password=$("loginPassword").value;
-    if(username!=="sruthi.in"){$("loginError").textContent="Invalid username or password.";$("loginButton").disabled=false;return}
-    try{await signInWithEmailAndPassword(auth,"sruthi.in@sruthilogs.firebaseapp.com",password)}
+    const email=$("loginUsername").value.trim().toLowerCase(),password=$("loginPassword").value;
+    // Use the exact email created in Firebase Authentication.
+    try{await signInWithEmailAndPassword(auth,email,password)}
     catch(err){console.error(err);$("loginError").textContent="Login failed. Check your credentials and Firebase Authentication setup."}
     finally{$("loginButton").disabled=false}
   });

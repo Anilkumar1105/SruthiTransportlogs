@@ -17,10 +17,10 @@ A responsive transport accounting dashboard built with Bootstrap 5, vanilla Java
 In Firebase Console > Authentication > Sign-in method, enable **Email/Password**.
 
 Create one admin user:
-- Email: `sruthi.in@sruthilogs.firebaseapp.com`
-- Password: choose a new strong password (do not use a password exposed in chat).
+- Email: use the exact email address you created in Firebase Authentication (for example, `sruthiadmin@gmail.com` if that is the account shown in your Firebase console).
+- Password: use the password set for that Firebase Authentication user.
 
-The website login screen accepts the username `Sruthi.in` and the password you set in Firebase Authentication. The password is never stored in this source code.
+The website login screen accepts the exact Firebase Auth email and password. The password is never stored in this source code.
 
 ## 2. Provision the admin UID
 After creating the Auth user, copy that user's UID from Firebase Authentication.
