@@ -78,3 +78,16 @@ The load form also captures customer amount received and buying/rent amount paid
 - CSV export is included. PDF export, invoice generation, backup automation and multi-admin role management can be added next.
 - Data is loaded into the browser for the current admin session. For very large datasets, add pagination and date-bounded Firestore queries.
 - Customer/supplier balances are basic load-level estimates; they are not an audited double-entry accounting ledger.
+
+
+## Load PDF reports by destination and date
+The Loads page includes destination, start-date and end-date filters for a PDF report. It exports the matching load records, revenue, expenses, profit and kata-sheet attachment status.
+
+## Mandatory kata sheet image for every load
+Both Own Vehicle and Rent Vehicle load forms require a kata sheet image. The image is uploaded to Firebase Storage under `loads/{loadId}/...`; Firestore stores `kataSheetPath`, `kataSheetUrl` and `kataSheetName`. Existing image can be reviewed from the edit form and replaced with a new upload.
+
+### Firebase Storage setup
+1. In Firebase Console, open **Storage** and create/enable the default bucket for this project.
+2. Open Storage > Rules and publish the contents of `storage.rules`.
+3. The app accepts image files up to 10 MB. Storage rules restrict uploads to authenticated active admins.
+4. Existing load documents created before this feature will not have a kata sheet. When editing those records, upload an image to complete the record.

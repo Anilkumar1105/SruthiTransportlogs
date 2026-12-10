@@ -1,6 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, addDoc, getDocs, doc, updateDoc, deleteDoc, serverTimestamp, query, orderBy } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFirestore, collection, addDoc, getDocs, doc, updateDoc, deleteDoc, serverTimestamp, query, orderBy, setDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
 // Firebase web config identifies the project; protect access with Authentication and Firestore Rules.
 const firebaseConfig = {
@@ -15,6 +16,7 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const storage = getStorage(app);
 const $ = (id) => document.getElementById(id);
 const money = (n) => new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:2}).format(Number(n)||0);
 const number = (n) => new Intl.NumberFormat("en-IN",{maximumFractionDigits:2}).format(Number(n)||0);
@@ -96,7 +98,15 @@ function renderSpendings(){
   const rows=filtered(a,$("spendingSearch").value,$("spendingFrom").value,$("spendingTo").value,x=>[x.payTo,x.method,x.note]);
   $("spendingRows").innerHTML=rows.map(x=>`<tr><td>${dateText(x.date)}</td><td><b>${escapeHtml(x.payTo)}</b></td><td>${escapeHtml(x.method)}</td><td>${escapeHtml(x.note||"—")}</td><td class="text-end profit-negative">${money(x.amount)}</td><td class="text-end">${actions("spendings",x.id)}</td></tr>`).join("")||emptyRow(6);
 }
+function updatePdfDestinationOptions(){
+  const select=$("pdfDestination");if(!select)return;
+  const selected=select.value;
+  const destinations=[...new Set(records.loads.map(x=>x.destination==="Others"?(x.otherDestination||"Others"):x.destination).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  select.innerHTML='<option value="">All destinations</option>'+destinations.map(name=>`<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("");
+  if(destinations.includes(selected))select.value=selected;
+}
 function renderLoads(){
+  updatePdfDestinationOptions();
   const a=records.loads,own=a.filter(x=>x.vehicleType==="own"),rent=a.filter(x=>x.vehicleType==="rent");
   $("loadsTotal").textContent=a.length;$("loadsOwn").textContent=own.length;$("loadsRent").textContent=rent.length;$("loadsProfit").textContent=money(sum(a,x=>loadCalc(x).profit));
   const q=$("loadSearch").value.toLowerCase(),from=$("loadFrom").value,to=$("loadTo").value,type=$("loadTypeFilter").value;
@@ -146,13 +156,14 @@ function setupLoadForm(old={},isEdit=false){
     const specific=type==="own"?`${field("Driver beta (₹)","driverBeta","number",false,'min="0" step="0.01" value="0"')}${field("Diesel amount (₹)","diesel","number",false,'min="0" step="0.01" value="0"')}${field("Other amount (₹)","otherAmount","number",false,'min="0" step="0.01" value="0"')}<div class="col-12 other-note-wrap d-none"><label class="form-label">Note for other amount *</label><textarea class="form-control" name="otherNote" rows="2" placeholder="Explain the other expense"></textarea></div>`:`${field("Vehicle rent cost (₹)","rentCost","number",true,'min="0" step="0.01"')}`;
     fields.innerHTML=common+
       (type==="own"?`<div class="col-12"><div class="form-section-title">VEHICLE EXPENSES</div></div>${specific}`:`${specific}`)+
-      `<div class="col-12"><div class="form-section-title">LOAD PRICING</div></div>${field("Buying amount per ton (₹)","buyingPerTon","number",true,'min="0" step="0.01"')}${field("Selling amount per ton (₹)","sellingPerTon","number",true,'min="0" step="0.01"')}${type==="rent"?`${field("Customer amount received (₹)","customerReceived","number",false,'min="0" step="0.01" value="0"')}${field("Vehicle rent paid (₹)","rentPaid","number",false,'min="0" step="0.01" value="0"')}`:`${field("Customer amount received (₹)","customerReceived","number",false,'min="0" step="0.01" value="0"')}${field("Buying amount paid (₹)","buyingPaid","number",false,'min="0" step="0.01" value="0"')}`}<div class="col-12"><label class="form-label">Note (optional)</label><textarea class="form-control" name="note" rows="2"></textarea></div>`;
+      `<div class="col-12"><div class="form-section-title">LOAD PRICING</div></div>${field("Buying amount per ton (₹)","buyingPerTon","number",true,'min="0" step="0.01"')}${field("Selling amount per ton (₹)","sellingPerTon","number",true,'min="0" step="0.01"')}${type==="rent"?`${field("Customer amount received (₹)","customerReceived","number",false,'min="0" step="0.01" value="0"')}${field("Vehicle rent paid (₹)","rentPaid","number",false,'min="0" step="0.01" value="0"')}`:`${field("Customer amount received (₹)","customerReceived","number",false,'min="0" step="0.01" value="0"')}${field("Buying amount paid (₹)","buyingPaid","number",false,'min="0" step="0.01" value="0"')}`}<div class="col-12"><label class="form-label">Kata sheet image * (mandatory)</label><input class="form-control" type="file" name="kataSheetFile" id="kataSheetFile" accept="image/*" ${old.kataSheetUrl?"":"required"}><div class="form-hint">Upload a clear image of the kata sheet (JPG, PNG or WEBP; maximum 10 MB).</div><div class="kata-preview-wrap mt-2" id="kataPreviewWrap">${old.kataSheetUrl?`<img class="kata-preview" id="kataPreview" src="${escapeHtml(old.kataSheetUrl)}" alt="Saved kata sheet"><div class="d-flex gap-2 mt-2"><a class="btn btn-sm btn-outline-primary" href="${escapeHtml(old.kataSheetUrl)}" target="_blank" rel="noopener"><i class="bi bi-eye me-1"></i>Review image</a><button class="btn btn-sm btn-outline-secondary" type="button" id="replaceKataImage"><i class="bi bi-arrow-repeat me-1"></i>Update image</button></div>`:`<div class="kata-empty">No kata sheet selected yet.</div>`}</div></div><div class="col-12"><label class="form-label">Note (optional)</label><textarea class="form-control" name="note" rows="2"></textarea></div>`;
     if(isEdit){Object.entries(old).forEach(([k,v])=>{if(form.elements[k]&&typeof v!=="object")form.elements[k].value=v??""});}
     const dest=form.elements.destination;dest.value=old.destination||"Saburi";toggleDestination();
     dest.addEventListener("change",toggleDestination);
     const otherInput=form.elements.otherAmount;if(otherInput){otherInput.addEventListener("input",toggleOtherNote);toggleOtherNote()}
     fields.querySelectorAll("input").forEach(i=>i.addEventListener("input",updatePreview));
     updatePreview();
+    bindKataSheetPreview(old.kataSheetUrl||"");
   };
   draw(old.vehicleType||"own");
   document.querySelectorAll("[data-vehicle]").forEach(b=>b.addEventListener("click",()=>draw(b.dataset.vehicle)));
@@ -160,8 +171,36 @@ function setupLoadForm(old={},isEdit=false){
   function toggleOtherNote(){const wrap=fields.querySelector(".other-note-wrap");if(!wrap)return;const needed=(+form.elements.otherAmount.value||0)>0;wrap.classList.toggle("d-none",!needed);form.elements.otherNote.required=needed}
   function updatePreview(){const v=Object.fromEntries(new FormData(form).entries());v.vehicleType=form.elements.vehicleType.value;const c=loadCalc(v);$("previewProfit").textContent=money(c.profit);$("previewProfit").style.color=c.profit<0?"#dc2626":"#168044";$("previewRevenue").textContent=money(c.revenue);$("previewBuying").textContent=money(c.purchase);$("previewExpenses").textContent=money(c.expenses);$("previewNet").textContent=money(c.profit)}
 }
+function bindKataSheetPreview(existingUrl=""){
+  const input=$("kataSheetFile");
+  if(!input)return;
+  const wrap=$("kataPreviewWrap");
+  const replace=$("replaceKataImage");
+  if(replace)replace.addEventListener("click",()=>input.click());
+  input.addEventListener("change",()=>{
+    const file=input.files?.[0];
+    if(!file){return}
+    if(!file.type.startsWith("image/")){input.value="";toast("Please select an image file.");return}
+    if(file.size>10*1024*1024){input.value="";toast("Image must be 10 MB or smaller.");return}
+    const url=URL.createObjectURL(file);
+    wrap.innerHTML=`<img class="kata-preview" id="kataPreview" src="${url}" alt="Kata sheet preview"><div class="d-flex gap-2 mt-2"><span class="btn btn-sm btn-outline-success"><i class="bi bi-eye me-1"></i>Review selected image</span><span class="form-hint align-self-center">${escapeHtml(file.name)}</span></div>`;
+  });
+}
+async function uploadKataSheet(file,loadId){
+  if(!file)throw new Error("Kata sheet image is mandatory.");
+  if(!file.type.startsWith("image/"))throw new Error("Please upload an image file.");
+  if(file.size>10*1024*1024)throw new Error("Kata sheet image must be 10 MB or smaller.");
+  const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+  const path=`loads/${loadId}/kata-sheet-${Date.now()}-${safeName}`;
+  const fileRef=storageRef(storage,path);
+  await uploadBytes(fileRef,file,{contentType:file.type});
+  const url=await getDownloadURL(fileRef);
+  return {kataSheetPath:path,kataSheetUrl:url,kataSheetName:file.name};
+}
 async function saveRecord(event){
   event.preventDefault();const form=event.currentTarget,type=form.dataset.type,id=form.dataset.id,fd=new FormData(form),data=Object.fromEntries(fd.entries());
+  const kataFile=type==="loads"?form.elements.kataSheetFile?.files?.[0]:null;
+  delete data.kataSheetFile;
   if(type==="credits"&&data.source!=="Others")data.otherName="";
   if(type==="loads"){
     data.vehicleType=form.elements.vehicleType.value;
@@ -180,10 +219,21 @@ async function saveRecord(event){
   numericFields.forEach(k=>{if(k in data)data[k]=Number(data[k]||0)});
   try{
     $("saveRecordBtn").disabled=true;
-    if(id)await updateDoc(doc(db,type,id),{...data,updatedAt:serverTimestamp()});
-    else await addDoc(collection(db,type),{...data,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+    if(type==="loads"&&!id&&!kataFile)throw new Error("Kata sheet image is mandatory.");
+    if(type==="loads"&&id&&!records.loads.find(x=>x.id===id)?.kataSheetUrl&&!kataFile)throw new Error("Please upload the mandatory kata sheet image.");
+    if(id){
+      let imageData={};
+      if(type==="loads"&&kataFile)imageData=await uploadKataSheet(kataFile,id);
+      await updateDoc(doc(db,type,id),{...data,...imageData,updatedAt:serverTimestamp()});
+    }else if(type==="loads"){
+      const newRef=doc(collection(db,"loads"));
+      const imageData=await uploadKataSheet(kataFile,newRef.id);
+      await setDoc(newRef,{...data,...imageData,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+    }else{
+      await addDoc(collection(db,type),{...data,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+    }
     modal.hide();toast(id?"Record updated successfully.":"Record saved successfully.");await loadData();
-  }catch(err){console.error(err);toast(err.code==="permission-denied"?"Permission denied. Check Firestore security rules.":"Could not save record. Please try again.");}
+   }catch(err){console.error(err);toast(err.message==="Kata sheet image is mandatory."||err.message.startsWith("Please upload")||err.message.startsWith("Image")?err.message:err.code==="permission-denied"?"Permission denied. Check Firestore security rules.":err.code==="storage/unauthorized"?"Storage permission denied. Publish the Firebase Storage rules.":"Could not save record. Please try again.");}
   finally{$("saveRecordBtn").disabled=false}
 }
 async function handleTableAction(e){
@@ -192,6 +242,43 @@ async function handleTableAction(e){
   if(action==="delete"&&confirm("Delete this record permanently?")){
     try{await deleteDoc(doc(db,type,id));toast("Record deleted.");await loadData()}catch(err){console.error(err);toast("Could not delete record. Check permissions.")}
   }
+}
+function downloadLoadsPdf(){
+  const destination=$("pdfDestination").value,from=$("pdfFrom").value,to=$("pdfTo").value;
+  if(from&&to&&from>to){toast("PDF start date must be before end date.");return}
+  const list=records.loads.filter(x=>(!destination||((x.destination==="Others"?(x.otherDestination||"Others"):x.destination)===destination))&&(!from||x.date>=from)&&(!to||x.date<=to)).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
+  if(!list.length){toast("No loads found for the selected destination and dates.");return}
+  if(!window.jspdf?.jsPDF){toast("PDF library did not load. Refresh and try again.");return}
+  const {jsPDF}=window.jspdf, pdf=new jsPDF({orientation:"landscape",unit:"mm",format:"a4"});
+  const titleDestination=destination||"All destinations";
+  pdf.setFont("helvetica","bold");pdf.setFontSize(18);pdf.text("SRUTHI TRANSPORT",14,16);
+  pdf.setFontSize(11);pdf.text("LOAD REPORT",14,23);
+  pdf.setFont("helvetica","normal");pdf.setFontSize(9);
+  pdf.text(`Destination: ${titleDestination}`,14,30);
+  pdf.text(`Date range: ${from||"All dates"} to ${to||"All dates"}`,14,36);
+  pdf.text(`Generated: ${new Date().toLocaleString("en-IN")}`,pdf.internal.pageSize.getWidth()-14,16,{align:"right"});
+  const headers=["Date","Vehicle","Type","Driver / Owner","From","Destination","Tons","Revenue (INR)","Expenses (INR)","Profit (INR)","Kata sheet"];
+  const widths=[22,25,16,31,30,30,15,25,25,25,20];
+  const x0=14;let y=45,rowH=8;
+  const drawHeader=()=>{
+    pdf.setFillColor(16,28,44);pdf.rect(x0,y-5,269,8,"F");pdf.setTextColor(255,255,255);pdf.setFont("helvetica","bold");pdf.setFontSize(7);
+    let x=x0;headers.forEach((h,i)=>{pdf.text(h,x+1,y);x+=widths[i]});y+=7;
+  };
+  drawHeader();pdf.setFont("helvetica","normal");pdf.setFontSize(7);pdf.setTextColor(45,58,75);
+  list.forEach((r,index)=>{
+    if(y>190){pdf.addPage();y=18;drawHeader();pdf.setFont("helvetica","normal");pdf.setFontSize(7);pdf.setTextColor(45,58,75)}
+    const c=loadCalc(r),destinationName=r.destination==="Others"?(r.otherDestination||"Others"):r.destination;
+    const vals=[dateText(r.date),r.vehicleNumber||"—",r.vehicleType==="own"?"Own":"Rent",r.vehicleType==="own"?(r.driverName||"—"):(r.vehicleOwner||"—"),r.fromAddress||"—",destinationName||"—",number(r.weight),number(c.revenue),number(c.expenses),number(c.profit),r.kataSheetUrl?"Uploaded":"Missing"];
+    let x=x0;vals.forEach((v,i)=>{const maxChars=[11,13,9,17,17,17,8,12,12,12,10][i];const txt=String(v).length>maxChars?String(v).slice(0,maxChars-1)+"…":String(v);pdf.text(txt,x+1,y);x+=widths[i]});
+    pdf.setDrawColor(225,231,239);pdf.line(x0,y+2,283,y+2);y+=rowH;
+  });
+  const totalRevenue=sum(list,x=>loadCalc(x).revenue),totalExpenses=sum(list,x=>loadCalc(x).expenses),totalProfit=sum(list,x=>loadCalc(x).profit);
+  if(y>185){pdf.addPage();y=20}
+  pdf.setFont("helvetica","bold");pdf.setFontSize(9);pdf.setTextColor(16,28,44);
+  pdf.text(`Total loads: ${list.length}`,14,y+7);pdf.text(`Revenue: INR ${number(totalRevenue)}`,75,y+7);pdf.text(`Expenses: INR ${number(totalExpenses)}`,145,y+7);pdf.text(`Net profit: INR ${number(totalProfit)}`,220,y+7);
+  const suffix=[destination||"all-destinations",from||"all-dates",to||"all-dates"].join("_").replace(/[^a-z0-9_-]/gi,"-");
+  pdf.save(`sruthi-load-report-${suffix}.pdf`);
+  toast("Load PDF downloaded.");
 }
 function exportCsv(){
   const rows=[["Category","Date","Name / Details","Amount / Profit"]];
@@ -209,7 +296,7 @@ function init(){
   $("menuToggle").addEventListener("click",()=>$("sidebar").classList.toggle("open"));
   $("addCreditBtn").addEventListener("click",()=>openForm("credits"));$("addSpendingBtn").addEventListener("click",()=>openForm("spendings"));$("addLoadBtn").addEventListener("click",()=>openForm("loads"));
   $("recordForm").addEventListener("submit",saveRecord);document.body.addEventListener("click",handleTableAction);
-  $("refreshButton").addEventListener("click",loadData);$("exportCsv").addEventListener("click",exportCsv);
+  $("refreshButton").addEventListener("click",loadData);$("exportCsv").addEventListener("click",exportCsv);$("downloadLoadsPdf").addEventListener("click",downloadLoadsPdf);
   [["creditSearch","creditFrom","creditTo",renderCredits],["spendingSearch","spendingFrom","spendingTo",renderSpendings],["loadSearch","loadFrom","loadTo","loadTypeFilter",renderLoads]].forEach(group=>group.slice(0,-1).forEach(id=>$(id).addEventListener("input",group[group.length-1])));
   $("loadTypeFilter").addEventListener("change",renderLoads);
   $("loginForm").addEventListener("submit",async e=>{
