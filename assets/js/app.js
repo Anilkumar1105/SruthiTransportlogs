@@ -1,7 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, addDoc, getDocs, doc, updateDoc, deleteDoc, serverTimestamp, query, orderBy, setDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
+import { getFirestore, collection, addDoc, getDocs, getDoc, doc, updateDoc, deleteDoc, serverTimestamp, query, orderBy, setDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 // Firebase web config identifies the project; protect access with Authentication and Firestore Rules.
 const firebaseConfig = {
@@ -16,7 +15,6 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const storage = getStorage(app);
 const $ = (id) => document.getElementById(id);
 const money = (n) => new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:2}).format(Number(n)||0);
 const number = (n) => new Intl.NumberFormat("en-IN",{maximumFractionDigits:2}).format(Number(n)||0);
@@ -49,11 +47,19 @@ async function loadData(){
   showLoading(true);
   try{
     for(const name of collections){
-      const snap=await getDocs(query(collection(db,name),orderBy("date","desc")));
-      records[name]=snap.docs.map(d=>({id:d.id,...d.data()}));
+      try{
+        const snap=await getDocs(query(collection(db,name),orderBy("date","desc")));
+        records[name]=snap.docs.map(d=>({id:d.id,...d.data()}));
+      }catch(err){
+        console.error(`Firestore read failed for collection "${name}". Auth UID:`,auth.currentUser?.uid,err);
+        throw err;
+      }
     }
     renderAll();
-  }catch(err){console.error(err);toast("Could not load data. Check Firestore rules and indexes.");}
+  }catch(err){
+    console.error("Firestore loadData failed. Check that admins/{auth.currentUser.uid} exists with role=admin and active=true, and that the published Firestore rules match firestore.rules.",err);
+    toast(err.code==="permission-denied"?"Firestore denied access. Verify the admin UID document and publish Firestore rules.":"Could not load business data. Check Firebase setup and indexes.");
+  }
   finally{showLoading(false)}
 }
 function setPage(page){
@@ -156,14 +162,14 @@ function setupLoadForm(old={},isEdit=false){
     const specific=type==="own"?`${field("Driver beta (₹)","driverBeta","number",false,'min="0" step="0.01" value="0"')}${field("Diesel amount (₹)","diesel","number",false,'min="0" step="0.01" value="0"')}${field("Other amount (₹)","otherAmount","number",false,'min="0" step="0.01" value="0"')}<div class="col-12 other-note-wrap d-none"><label class="form-label">Note for other amount *</label><textarea class="form-control" name="otherNote" rows="2" placeholder="Explain the other expense"></textarea></div>`:`${field("Vehicle rent cost (₹)","rentCost","number",true,'min="0" step="0.01"')}`;
     fields.innerHTML=common+
       (type==="own"?`<div class="col-12"><div class="form-section-title">VEHICLE EXPENSES</div></div>${specific}`:`${specific}`)+
-      `<div class="col-12"><div class="form-section-title">LOAD PRICING</div></div>${field("Buying amount per ton (₹)","buyingPerTon","number",true,'min="0" step="0.01"')}${field("Selling amount per ton (₹)","sellingPerTon","number",true,'min="0" step="0.01"')}${type==="rent"?`${field("Customer amount received (₹)","customerReceived","number",false,'min="0" step="0.01" value="0"')}${field("Vehicle rent paid (₹)","rentPaid","number",false,'min="0" step="0.01" value="0"')}`:`${field("Customer amount received (₹)","customerReceived","number",false,'min="0" step="0.01" value="0"')}${field("Buying amount paid (₹)","buyingPaid","number",false,'min="0" step="0.01" value="0"')}`}<div class="col-12"><label class="form-label">Kata sheet image * (mandatory)</label><input class="form-control" type="file" name="kataSheetFile" id="kataSheetFile" accept="image/*" ${old.kataSheetUrl?"":"required"}><div class="form-hint">Upload a clear image of the kata sheet (JPG, PNG or WEBP; maximum 10 MB).</div><div class="kata-preview-wrap mt-2" id="kataPreviewWrap">${old.kataSheetUrl?`<img class="kata-preview" id="kataPreview" src="${escapeHtml(old.kataSheetUrl)}" alt="Saved kata sheet"><div class="d-flex gap-2 mt-2"><a class="btn btn-sm btn-outline-primary" href="${escapeHtml(old.kataSheetUrl)}" target="_blank" rel="noopener"><i class="bi bi-eye me-1"></i>Review image</a><button class="btn btn-sm btn-outline-secondary" type="button" id="replaceKataImage"><i class="bi bi-arrow-repeat me-1"></i>Update image</button></div>`:`<div class="kata-empty">No kata sheet selected yet.</div>`}</div></div><div class="col-12"><label class="form-label">Note (optional)</label><textarea class="form-control" name="note" rows="2"></textarea></div>`;
+      `<div class="col-12"><div class="form-section-title">LOAD PRICING</div></div>${field("Buying amount per ton (₹)","buyingPerTon","number",true,'min="0" step="0.01"')}${field("Selling amount per ton (₹)","sellingPerTon","number",true,'min="0" step="0.01"')}${type==="rent"?`${field("Customer amount received (₹)","customerReceived","number",false,'min="0" step="0.01" value="0"')}${field("Vehicle rent paid (₹)","rentPaid","number",false,'min="0" step="0.01" value="0"')}`:`${field("Customer amount received (₹)","customerReceived","number",false,'min="0" step="0.01" value="0"')}${field("Buying amount paid (₹)","buyingPaid","number",false,'min="0" step="0.01" value="0"')}`}<div class="col-12"><label class="form-label">Kata sheet image * (mandatory)</label><input class="form-control" type="file" name="kataSheetFile" id="kataSheetFile" accept="image/*" ${old.kataSheetUrl?"":"required"}><div class="form-hint">Upload a clear image of the kata sheet (JPG, PNG or WEBP; maximum 10 MB).</div><div class="kata-preview-wrap mt-2" id="kataPreviewWrap"><div class="kata-empty">${old.kataSheetImageId?"Loading saved Kata Sheet image…":"No Kata Sheet image selected yet."}</div></div></div><div class="col-12"><label class="form-label">Note (optional)</label><textarea class="form-control" name="note" rows="2"></textarea></div>`;
     if(isEdit){Object.entries(old).forEach(([k,v])=>{if(form.elements[k]&&typeof v!=="object")form.elements[k].value=v??""});}
     const dest=form.elements.destination;dest.value=old.destination||"Saburi";toggleDestination();
     dest.addEventListener("change",toggleDestination);
     const otherInput=form.elements.otherAmount;if(otherInput){otherInput.addEventListener("input",toggleOtherNote);toggleOtherNote()}
     fields.querySelectorAll("input").forEach(i=>i.addEventListener("input",updatePreview));
     updatePreview();
-    bindKataSheetPreview(old.kataSheetUrl||"");
+    bindKataSheetPreview(old.kataSheetImageId||"");
   };
   draw(old.vehicleType||"own");
   document.querySelectorAll("[data-vehicle]").forEach(b=>b.addEventListener("click",()=>draw(b.dataset.vehicle)));
@@ -171,31 +177,75 @@ function setupLoadForm(old={},isEdit=false){
   function toggleOtherNote(){const wrap=fields.querySelector(".other-note-wrap");if(!wrap)return;const needed=(+form.elements.otherAmount.value||0)>0;wrap.classList.toggle("d-none",!needed);form.elements.otherNote.required=needed}
   function updatePreview(){const v=Object.fromEntries(new FormData(form).entries());v.vehicleType=form.elements.vehicleType.value;const c=loadCalc(v);$("previewProfit").textContent=money(c.profit);$("previewProfit").style.color=c.profit<0?"#dc2626":"#168044";$("previewRevenue").textContent=money(c.revenue);$("previewBuying").textContent=money(c.purchase);$("previewExpenses").textContent=money(c.expenses);$("previewNet").textContent=money(c.profit)}
 }
-function bindKataSheetPreview(existingUrl=""){
+async function compressKataSheet(file,maxDim=1100,quality=.78){
+  if(!file||!file.type.startsWith("image/"))throw new Error("Please choose a valid image.");
+  if(file.size>5*1024*1024)throw new Error("Image must be smaller than 5 MB.");
+  const data=await new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result);
+    reader.onerror=()=>reject(new Error("Could not read image."));
+    reader.readAsDataURL(file);
+  });
+  const image=new Image();
+  await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error("Invalid image file."));image.src=data;});
+  const scale=Math.min(1,maxDim/Math.max(image.width,image.height));
+  const canvas=document.createElement("canvas");
+  canvas.width=Math.max(1,Math.round(image.width*scale));
+  canvas.height=Math.max(1,Math.round(image.height*scale));
+  canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);
+  let output=canvas.toDataURL("image/jpeg",quality);
+  while(output.length>650000&&quality>.42){quality-=.07;output=canvas.toDataURL("image/jpeg",quality);}
+  if(output.length>700000)throw new Error("Compressed image is too large for Firestore. Choose a smaller image.");
+  return output;
+}
+async function bindKataSheetPreview(existingImageId=""){
   const input=$("kataSheetFile");
   if(!input)return;
   const wrap=$("kataPreviewWrap");
   const replace=$("replaceKataImage");
   if(replace)replace.addEventListener("click",()=>input.click());
+
+  if(existingImageId){
+    try{
+      const imageSnap=await getDoc(doc(db,"loadImages",existingImageId));
+      if(imageSnap.exists()){
+        const imageData=imageSnap.data();
+        wrap.innerHTML=`<img class="kata-preview" src="${imageData.dataUrl}" alt="Saved Kata Sheet image"><div class="d-flex gap-2 mt-2"><button class="btn btn-sm btn-outline-primary" type="button" id="reviewKataImage"><i class="bi bi-eye me-1"></i>Review image</button><button class="btn btn-sm btn-outline-secondary" type="button" id="replaceKataImage"><i class="bi bi-arrow-repeat me-1"></i>Update image</button><span class="form-hint align-self-center">${escapeHtml(imageData.fileName||"Saved Kata Sheet")}</span></div>`;
+        $("reviewKataImage").addEventListener("click",()=>{const w=window.open();if(w){w.document.write(`<img src="${imageData.dataUrl}" style="max-width:100%;height:auto">`);w.document.title="Kata Sheet Review";}});
+        $("replaceKataImage").addEventListener("click",()=>input.click());
+      }else{
+        wrap.innerHTML='<div class="kata-empty">Saved image reference was not found. Please upload the Kata Sheet again.</div>';
+      }
+    }catch(err){
+      console.error("Could not retrieve Kata Sheet image from Firestore:",err);
+      wrap.innerHTML='<div class="kata-empty">Could not load saved image. Please check Firestore permissions.</div>';
+    }
+  }
+
   input.addEventListener("change",()=>{
     const file=input.files?.[0];
-    if(!file){return}
-    if(!file.type.startsWith("image/")){input.value="";toast("Please select an image file.");return}
-    if(file.size>10*1024*1024){input.value="";toast("Image must be 10 MB or smaller.");return}
-    const url=URL.createObjectURL(file);
-    wrap.innerHTML=`<img class="kata-preview" id="kataPreview" src="${url}" alt="Kata sheet preview"><div class="d-flex gap-2 mt-2"><span class="btn btn-sm btn-outline-success"><i class="bi bi-eye me-1"></i>Review selected image</span><span class="form-hint align-self-center">${escapeHtml(file.name)}</span></div>`;
+    if(!file)return;
+    if(!file.type.startsWith("image/")){input.value="";toast("Please select an image file.");return;}
+    if(file.size>5*1024*1024){input.value="";toast("Image must be 5 MB or smaller.");return;}
+    const objectUrl=URL.createObjectURL(file);
+    wrap.innerHTML=`<img class="kata-preview" src="${objectUrl}" alt="Selected Kata Sheet preview"><div class="d-flex gap-2 mt-2"><span class="btn btn-sm btn-outline-success"><i class="bi bi-eye me-1"></i>Preview selected image</span><span class="form-hint align-self-center">${escapeHtml(file.name)}</span></div>`;
   });
 }
-async function uploadKataSheet(file,loadId){
-  if(!file)throw new Error("Kata sheet image is mandatory.");
-  if(!file.type.startsWith("image/"))throw new Error("Please upload an image file.");
-  if(file.size>10*1024*1024)throw new Error("Kata sheet image must be 10 MB or smaller.");
-  const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_");
-  const path=`loads/${loadId}/kata-sheet-${Date.now()}-${safeName}`;
-  const fileRef=storageRef(storage,path);
-  await uploadBytes(fileRef,file,{contentType:file.type});
-  const url=await getDownloadURL(fileRef);
-  return {kataSheetPath:path,kataSheetUrl:url,kataSheetName:file.name};
+async function saveKataSheetToFirestore(file,loadId){
+  const dataUrl=await compressKataSheet(file);
+  const imageRef=doc(collection(db,"loadImages"));
+  await setDoc(imageRef,{
+    loadId,
+    dataUrl,
+    contentType:"image/jpeg",
+    fileName:file.name,
+    createdAt:serverTimestamp()
+  });
+  return {
+    kataSheetImageId:imageRef.id,
+    kataSheetPath:`loadImages/${imageRef.id}`,
+    kataSheetName:file.name
+  };
 }
 async function saveRecord(event){
   event.preventDefault();const form=event.currentTarget,type=form.dataset.type,id=form.dataset.id,fd=new FormData(form),data=Object.fromEntries(fd.entries());
@@ -220,20 +270,27 @@ async function saveRecord(event){
   try{
     $("saveRecordBtn").disabled=true;
     if(type==="loads"&&!id&&!kataFile)throw new Error("Kata sheet image is mandatory.");
-    if(type==="loads"&&id&&!records.loads.find(x=>x.id===id)?.kataSheetUrl&&!kataFile)throw new Error("Please upload the mandatory kata sheet image.");
+    if(type==="loads"&&id&&!records.loads.find(x=>x.id===id)?.kataSheetImageId&&!kataFile)throw new Error("Please upload the mandatory Kata Sheet image.");
     if(id){
       let imageData={};
-      if(type==="loads"&&kataFile)imageData=await uploadKataSheet(kataFile,id);
+      if(type==="loads"&&kataFile)imageData=await saveKataSheetToFirestore(kataFile,id);
       await updateDoc(doc(db,type,id),{...data,...imageData,updatedAt:serverTimestamp()});
     }else if(type==="loads"){
       const newRef=doc(collection(db,"loads"));
-      const imageData=await uploadKataSheet(kataFile,newRef.id);
+      const imageData=await saveKataSheetToFirestore(kataFile,newRef.id);
       await setDoc(newRef,{...data,...imageData,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
     }else{
       await addDoc(collection(db,type),{...data,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
     }
     modal.hide();toast(id?"Record updated successfully.":"Record saved successfully.");await loadData();
-   }catch(err){console.error(err);toast(err.message==="Kata sheet image is mandatory."||err.message.startsWith("Please upload")||err.message.startsWith("Image")?err.message:err.code==="permission-denied"?"Permission denied. Check Firestore security rules.":err.code==="storage/unauthorized"?"Storage permission denied. Publish the Firebase Storage rules.":"Could not save record. Please try again.");}
+    }catch(err){
+      console.error("Sruthi Transport save failed:",{code:err.code,message:err.message,serverResponse:err.customData},err);
+      const msg=err.message==="Kata sheet image is mandatory."||err.message.startsWith("Please upload")||err.message.startsWith("Image")?err.message:
+        err.code==="permission-denied"?"Firestore permission denied. Check the admin UID document and Firestore rules.":
+        err.code==="permission-denied"?"Firestore permission denied. Publish the updated Firestore rules including loadImages.":
+        "Image save failed. Check Firestore rules, available Firestore quota and image size.";
+      toast(msg);
+    }
   finally{$("saveRecordBtn").disabled=false}
 }
 async function handleTableAction(e){
@@ -310,7 +367,10 @@ function init(){
   $("logoutButton").addEventListener("click",()=>signOut(auth));
   onAuthStateChanged(auth,user=>{
     $("loginScreen").classList.toggle("d-none",!!user);$("appShell").classList.toggle("d-none",!user);
-    if(user)loadData();
+    if(user){
+      console.info("Sruthi Transport signed-in Firebase UID:",user.uid,"Email:",user.email);
+      loadData();
+    }
   });
 }
 init();

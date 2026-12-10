@@ -23,6 +23,11 @@ service cloud.firestore {
     match /loads/{recordId} {
       allow read, create, update, delete: if isAdmin();
     }
+    // Compressed Kata Sheet image data is stored in separate Firestore documents.
+    // Load records keep only the image document ID and path.
+    match /loadImages/{imageId} {
+      allow read, create, update, delete: if isAdmin();
+    }
     match /settings/{settingId} {
       allow read, write: if isAdmin();
     }

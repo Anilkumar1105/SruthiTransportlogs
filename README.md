@@ -91,3 +91,27 @@ Both Own Vehicle and Rent Vehicle load forms require a kata sheet image. The ima
 2. Open Storage > Rules and publish the contents of `storage.rules`.
 3. The app accepts image files up to 10 MB. Storage rules restrict uploads to authenticated active admins.
 4. Existing load documents created before this feature will not have a kata sheet. When editing those records, upload an image to complete the record.
+
+
+## Troubleshooting: Firestore permission denied
+The app requires the currently signed-in Firebase Authentication UID to exactly match the document ID at `admins/{UID}`. Open browser DevTools > Console after signing in; the app logs `Sruthi Transport signed-in Firebase UID`. Compare that full UID character-for-character with the Firestore `admins` document ID. The document must contain `role` string `admin` and `active` boolean `true`. Then publish `firestore.rules` in Firebase Console > Firestore Database > Rules and sign out/in again.
+
+Do not temporarily publish open rules such as `allow read, write: if true`.
+
+## Troubleshooting: Firebase Storage 404 / storage/unknown
+The configured bucket is `sruthilogs.firebasestorage.app`. In Firebase Console > Storage, confirm that a default bucket has actually been created and that its exact name matches `storageBucket` in `assets/js/app.js`. If Storage has not been initialized, use **Get started** to create the default bucket. Current Firebase documentation requires the Blaze pay-as-you-go plan to use Cloud Storage for Firebase; review the plan and billing before enabling it. Then publish `storage.rules`. The browser console now logs the full Storage error code and response for diagnosis.
+
+
+## Kata Sheet image handling (same pattern as the supplied Adhitya Memorial League project)
+
+This version does NOT use Firebase Storage or Cloudinary. It follows the supplied AML project's approach:
+1. Read the selected image in the browser with FileReader.
+2. Resize/compress it with an HTML canvas and convert it to a JPEG data URL.
+3. Save the compressed image data in a separate Firestore `loadImages/{imageId}` document.
+4. Save only `kataSheetImageId`, `kataSheetPath` (`loadImages/{imageId}`) and `kataSheetName` in the related `loads/{loadId}` document.
+5. When an admin opens Edit Load, fetch the matching `loadImages` document and render its `dataUrl` as an image. The admin can review or replace it.
+
+The image is compressed to remain below approximately 700 KB because Firestore documents have a 1 MiB maximum size. Original uploads are limited to 5 MB before compression. This uses Firestore reads/writes and storage quota, not Firebase Storage. Many large images can consume the Spark plan's free Firestore storage and bandwidth, so keep the image size low and monitor usage.
+
+### Firestore rules update
+Publish the updated `firestore.rules` file. It adds the `loadImages` collection and restricts its access to the active admin.
